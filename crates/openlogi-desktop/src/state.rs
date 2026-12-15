@@ -376,19 +376,21 @@ impl AppState {
         what: &str,
         chosen: Vec<openlogi_ipc::ChosenLight>,
     ) -> bool {
-        if self.persist_config(what) {
-            let revision = self.config.revision();
-            let mut reload = crate::services::ipc::ReloadConfig {
-                chosen,
-                revision,
-                ..Default::default()
-            };
-            self.track_external_config_reload(&mut reload);
-            self.send_config_reload(reload);
-            true
-        } else {
-            false
+        if !self.persist_config(what) {
+            return false;
         }
+        self.reload_after_config_save(chosen);
+        true
+    }
+
+    fn reload_after_config_save(&mut self, chosen: Vec<openlogi_ipc::ChosenLight>) {
+        let mut reload = crate::services::ipc::ReloadConfig {
+            chosen,
+            revision: self.config.revision(),
+            ..Default::default()
+        };
+        self.track_external_config_reload(&mut reload);
+        self.send_config_reload(reload);
     }
     fn persist_config(&mut self, what: &str) -> bool {
         if self.config.persist(what) {
@@ -575,35 +577,53 @@ impl AppState {
         app: &str,
         label: &str,
         members: Vec<String>,
-    ) -> Option<StateEvents> {
+    ) -> Result<StateEvents, Option<String>> {
         let editing = if ring {
             self.editing_action_ring_app()
         } else {
             self.editing_app()
         };
         if !self.is_current_device(key) || editing != Some(app) {
-            return None;
+            return Err(None);
         }
-        let new_key = self.config.edit(|config| {
-            let device = config.devices.get_mut(key.as_str())?;
-            if ring {
-                config
-                    .apps
-                    .edit_profile(&mut device.action_ring.per_app, app, label, members)
-            } else {
-                config
-                    .apps
-                    .edit_profile(&mut device.per_app_bindings, app, label, members)
-            }
-        })?;
-        if !self.persist_and_reload("profile group") {
-            return Some(StateEvent::BindingsChanged(key.clone()).into());
+        let new_key = self
+            .config
+            .edit(|config| {
+                let device = config.devices.get_mut(key.as_str())?;
+                // An application key is shared by Buttons and Actions Ring on this
+                // device. Use the union of their keys for ownership validation and
+                // move both values only after validating the entire transaction.
+                let mut keys: BTreeMap<String, ()> = device
+                    .per_app_bindings
+                    .keys()
+                    .chain(device.action_ring.per_app.keys())
+                    .map(|key| (key.clone(), ()))
+                    .collect();
+                let new_key = config.apps.edit_profile(&mut keys, app, label, members)?;
+                if new_key != app {
+                    if let Some(bindings) = device.per_app_bindings.remove(app) {
+                        device.per_app_bindings.insert(new_key.clone(), bindings);
+                    }
+                    if let Some(layout) = device.action_ring.per_app.remove(app) {
+                        device.action_ring.per_app.insert(new_key.clone(), layout);
+                    }
+                }
+                Some(new_key)
+            })
+            .ok_or(None)?;
+        if let Err(error) = self.config.persist_feature("profile group") {
+            self.restore_config_projections();
+            return Err(Some(error));
         }
-        Some(if ring {
-            self.set_editing_action_ring_app(Some(new_key))
-        } else {
-            self.set_editing_app(Some(new_key))
-        })
+        self.reload_after_config_save(Vec::new());
+        let mut events = StateEvents::none();
+        if self.editing_action_ring_app() == Some(app) {
+            events = events.and(self.set_editing_action_ring_app(Some(new_key.clone())));
+        }
+        if self.editing_app() == Some(app) {
+            events = events.and(self.set_editing_app(Some(new_key)));
+        }
+        Ok(events)
     }
 
     /// The application whose profile the user is asking about.

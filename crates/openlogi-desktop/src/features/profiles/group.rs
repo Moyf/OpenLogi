@@ -15,7 +15,7 @@ use gpui_component::{
 
 use super::picker::profile_matches_query;
 use super::{AppCatalogPicker, CatalogPresentation, ProfileChoice, ProfileCoverage, profile_name};
-use crate::state::{AppState, DeviceKey, StateEvents};
+use crate::state::{AppState, DeviceKey};
 use crate::ui::components::{MenuRow, control_input};
 use crate::ui::theme::{self, Typography as _};
 
@@ -26,7 +26,7 @@ struct GroupEditor {
     coverage: ProfileCoverage,
     initial: Vec<ProfileChoice>,
     selected: Vec<String>,
-    error: bool,
+    error: Option<gpui::SharedString>,
 }
 
 pub(super) fn open(
@@ -50,16 +50,11 @@ pub(super) fn open(
             || vec![profile.app.clone()],
             |(_, alias)| alias.identifiers_here().to_vec(),
         );
-    let saved: Vec<String> = if ring {
-        state
-            .current_action_ring()
-            .per_app
-            .keys()
-            .cloned()
-            .collect()
-    } else {
-        state.app_profiles().map(|(id, _)| id.to_string()).collect()
-    };
+    let saved: HashSet<String> = state
+        .app_profiles()
+        .map(|(id, _)| id.to_string())
+        .chain(state.current_action_ring().per_app.into_keys())
+        .collect();
     let profiles = saved
         .iter()
         .map(|id| super::profile_choice(state, id, true))
@@ -99,7 +94,7 @@ pub(super) fn open(
             coverage,
             initial,
             selected,
-            error: false,
+            error: None,
         }
     });
     window.open_dialog(cx, move |dialog, _, _| {
@@ -120,19 +115,24 @@ pub(super) fn open(
                 let draft = editor.read(cx);
                 let label = draft.label.read(cx).value().to_string();
                 let members = draft.selected.clone();
-                let mut accepted = false;
-                AppState::apply(cx, |state| {
-                    let result = state.edit_profile_group(&device, ring, &app, &label, members);
-                    accepted = result.is_some();
-                    result.unwrap_or_else(StateEvents::none)
+                let result = AppState::update(cx, |state, cx| {
+                    let events = state.edit_profile_group(&device, ring, &app, &label, members)?;
+                    events.emit(cx);
+                    Ok(())
                 });
-                if !accepted {
-                    editor.update(cx, |draft, cx| {
-                        draft.error = true;
-                        cx.notify();
-                    });
+                match result {
+                    Ok(()) => true,
+                    Err(detail) => {
+                        editor.update(cx, |draft, cx| {
+                            draft.error = Some(detail.map_or_else(
+                                || tr!("profiles.group_error"),
+                                gpui::SharedString::from,
+                            ));
+                            cx.notify();
+                        });
+                        false
+                    }
                 }
-                accepted
             })
     });
 }
@@ -206,7 +206,7 @@ impl Render for GroupEditor {
                                 } else {
                                     editor.selected.push(id.clone());
                                 }
-                                editor.error = false;
+                                editor.error = None;
                                 cx.notify();
                             });
                         }),
@@ -237,12 +237,12 @@ impl Render for GroupEditor {
                     .cleanable(true),
             )
             .child(list)
-            .when(self.error, |form| {
+            .when_some(self.error.clone(), |form, error| {
                 form.child(
                     div()
                         .text_caption()
                         .text_color(pal.text_danger)
-                        .child(tr!("profiles.group_error")),
+                        .child(error),
                 )
             })
     }

@@ -463,3 +463,43 @@ fn shared_profile_rejects_collisions_without_mutating_either_table() {
         assert_eq!(config.apps, old_aliases);
     }
 }
+
+#[test]
+fn sharing_never_changes_legacy_executable_precedence_or_silently_unchecks_a_path() {
+    let path = r"c:\beta\chrome.exe";
+    let selector = "exe:chrome.exe";
+    let mut config = load(&on_this_platform(
+        r#"
+[apps.beta]
+PLATFORM = 'c:\beta\chrome.exe'
+[apps.browser]
+PLATFORM = ['exe:brave.exe','c:\beta\brave.exe']
+"#,
+    ))
+    .unwrap();
+    config.set_per_app_binding("mouse", "app:beta", ButtonId::Back, Some(Action::Undo));
+    config.set_per_app_binding("mouse", selector, ButtonId::Back, Some(Action::Redo));
+    config.set_per_app_binding("mouse", "app:browser", ButtonId::Back, Some(Action::Cut));
+    assert_eq!(config.app_profile_for("mouse", path), Some(selector));
+    let profiles = &mut config.devices.get_mut("mouse").unwrap().per_app_bindings;
+    let before = config.apps.clone();
+    assert!(
+        config
+            .apps
+            .edit_profile(profiles, selector, "Chrome", vec![selector.into()])
+            .is_none()
+    );
+    assert!(
+        config
+            .apps
+            .edit_profile(
+                profiles,
+                "app:browser",
+                "Brave",
+                vec!["exe:brave.exe".into()]
+            )
+            .is_none()
+    );
+    assert_eq!(config.apps, before);
+    assert_eq!(config.app_profile_for("mouse", path), Some(selector));
+}

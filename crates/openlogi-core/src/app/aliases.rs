@@ -356,8 +356,27 @@ impl AppAliases {
         if label.is_empty() || members.is_empty() || !profiles.contains_key(key) {
             return None;
         }
+        // A direct Windows executable can already win against an exact-path
+        // alias. Promoting it to an alias would reverse that precedence.
+        // Leave the existing settings untouched rather than silently reassigning it.
+        if key.starts_with("exe:")
+            && self
+                .0
+                .values()
+                .flat_map(AppAlias::identifiers_here)
+                .any(|id| super::executable_selector(id).as_deref() == Some(key))
+        {
+            return None;
+        }
         let mut table = self.0.clone();
         let (name, mut alias) = if let Some((name, alias)) = self.for_profile_key(key) {
+            if alias.identifiers_here().iter().any(|old| {
+                !members.contains(old)
+                    && super::executable_selector(old)
+                        .is_some_and(|selector| members.contains(&selector))
+            }) {
+                return None;
+            }
             (name.clone(), alias.clone())
         } else {
             // Human labels can contain arbitrary Unicode and need not be unique.
@@ -376,9 +395,15 @@ impl AppAliases {
         // which settings are active, even on a rename.
         for member in &members {
             if member.trim().is_empty()
-                || profiles
-                    .keys()
-                    .any(|other| other != key && super::profile_applies_to(other, self, member))
+                || self
+                    .owner_here(member)
+                    .is_some_and(|owner| owner.profile_key() != new_key)
+                || profiles.keys().any(|other| {
+                    other != key
+                        && (super::profile_applies_to(other, self, member)
+                            || (member.starts_with("exe:")
+                                && super::executable_selector(other).as_ref() == Some(member)))
+                })
             {
                 return None;
             }
