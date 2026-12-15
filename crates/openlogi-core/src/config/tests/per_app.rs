@@ -378,3 +378,88 @@ PLATFORM = ["com.example.editor", "com.example.editorbeta"]
     let reloaded = Config::load_from_path(&path).expect("saved config loads");
     assert_eq!(reloaded.apps, config.apps);
 }
+
+#[test]
+fn shared_profile_roundtrips_as_a_regular_alias_and_preserves_overrides() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.toml");
+    let (mut config, mut file) = ConfigFile::load_from_path(&path).unwrap();
+    let edge = r"c:\browser\msedge.exe";
+    let chrome = r"c:\browser\chrome.exe";
+    for device in ["mouse", "other"] {
+        config.set_per_app_binding(device, edge, ButtonId::Back, Some(Action::Undo));
+    }
+    file.save(&config).unwrap();
+    let profiles = &mut config.devices.get_mut("mouse").unwrap().per_app_bindings;
+    let key = config
+        .apps
+        .edit_profile(profiles, edge, " 浏览器 ", vec![edge.into(), chrome.into()])
+        .unwrap();
+    assert!(!profiles.contains_key(edge));
+    assert_eq!(
+        config.apps.for_profile_key(&key).unwrap().1.display_name(),
+        Some("浏览器")
+    );
+    file.save(&config).unwrap();
+    let mut reloaded = Config::load_from_path(&path).unwrap();
+    for member in [edge, chrome] {
+        assert_eq!(
+            reloaded.app_profile_for("mouse", member),
+            Some(key.as_str())
+        );
+        assert_eq!(
+            reloaded.effective_bindings("mouse", Some(member))[&ButtonId::Back],
+            Binding::Single(Action::Undo)
+        );
+    }
+    assert_eq!(reloaded.app_profile_for("other", edge), Some(edge));
+    assert_eq!(reloaded.app_profile_for("other", chrome), None);
+    let profiles = &mut reloaded.devices.get_mut("mouse").unwrap().per_app_bindings;
+    let renamed = reloaded
+        .apps
+        .edit_profile(profiles, &key, "Web", vec![chrome.into()])
+        .unwrap();
+    assert_eq!(renamed, key);
+    assert_eq!(reloaded.app_profile_for("mouse", edge), None);
+    assert_eq!(
+        reloaded.app_profile_for("mouse", chrome),
+        Some(key.as_str())
+    );
+}
+
+#[test]
+fn shared_profile_rejects_collisions_without_mutating_either_table() {
+    let mut config = Config::default();
+    for app in ["edge", "other", "exe:firefox.exe"] {
+        config.set_per_app_binding("mouse", app, ButtonId::Back, Some(Action::Undo));
+    }
+    let profiles = &mut config.devices.get_mut("mouse").unwrap().per_app_bindings;
+    config
+        .apps
+        .edit_profile(profiles, "other", "Other", vec!["other".into()])
+        .unwrap();
+    let old_profiles = profiles.clone();
+    let old_aliases = config.apps.clone();
+    for bad in [
+        vec![],
+        vec!["edge", "edge"],
+        vec!["other"],
+        vec![r"c:\firefox.exe"],
+        vec!["app:invalid"],
+        vec![" "],
+    ] {
+        assert!(
+            config
+                .apps
+                .edit_profile(
+                    profiles,
+                    "edge",
+                    "Web",
+                    bad.into_iter().map(String::from).collect()
+                )
+                .is_none()
+        );
+        assert_eq!(*profiles, old_profiles);
+        assert_eq!(config.apps, old_aliases);
+    }
+}

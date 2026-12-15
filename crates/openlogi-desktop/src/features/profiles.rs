@@ -1,6 +1,7 @@
 //! Per-application profiles shared by device feature editors.
 
 mod catalog;
+mod group;
 mod picker;
 mod shell;
 
@@ -89,6 +90,8 @@ type ChangeProfile = dyn Fn(ProfileChoice, &mut Window, &mut App);
 /// Feature-owned behavior invoked by the profile selector shell.
 #[derive(Clone)]
 pub(super) struct ProfileScopeActions {
+    device: DeviceKey,
+    ring: bool,
     select: Rc<SelectProfile>,
     reset: Rc<ChangeProfile>,
     remove: Rc<ChangeProfile>,
@@ -97,12 +100,16 @@ pub(super) struct ProfileScopeActions {
 
 impl ProfileScopeActions {
     fn new(
+        device: DeviceKey,
+        ring: bool,
         select: impl Fn(Option<String>, &mut App) + 'static,
         reset: impl Fn(ProfileChoice, &mut Window, &mut App) + 'static,
         remove: impl Fn(ProfileChoice, &mut Window, &mut App) + 'static,
         remove_all: impl Fn(ProfileChoice, &mut Window, &mut App) + 'static,
     ) -> Self {
         Self {
+            device,
+            ring,
             select: Rc::new(select),
             reset: Rc::new(reset),
             remove: Rc::new(remove),
@@ -149,6 +156,8 @@ pub(crate) fn button_profile_scope_bar(
         .collect();
     let model = profile_scope_model(editing_app, profiles, &coverage, &recent_apps, catalog, cx);
     let actions = ProfileScopeActions::new(
+        key.clone(),
+        false,
         |app, cx| {
             AppState::apply(cx, |state| state.set_editing_app(app));
         },
@@ -195,6 +204,8 @@ pub(crate) fn action_ring_profile_scope_bar(
         .collect();
     let model = profile_scope_model(editing_app, profiles, &coverage, &recent_apps, catalog, cx);
     let actions = ProfileScopeActions::new(
+        key.clone(),
+        true,
         |app, cx| {
             AppState::apply(cx, |state| state.set_editing_action_ring_app(app));
         },
@@ -300,10 +311,34 @@ fn profile_scope_model(
     let catalog_presentation = catalog.read(cx).available_profiles(&observed_ids, |app| {
         unavailable.contains(app) || coverage.covers(app)
     });
-    let choices = AddAppChoices {
+    let mut choices = AddAppChoices {
         recent: available_recent,
         catalog: catalog_presentation,
     };
+    // Removing the last override does not delete a hand-authored alias.
+    // Offer the original group once, rather than creating a conflicting
+    // exact-path override when one of its applications is added again.
+    let mut offered = HashSet::new();
+    let mut reuse_group = |choice: &mut ProfileChoice| {
+        let Some(owner) = coverage.aliases.owner_here(&choice.app) else {
+            return true;
+        };
+        let key = owner.profile_key();
+        if editing_app.as_ref() == Some(&key) || !offered.insert(key.clone()) {
+            return false;
+        }
+        if let Some((_, alias)) = coverage.aliases.for_profile_key(&key)
+            && let Some(label) = alias.display_name()
+        {
+            choice.name = format!("{label} ({})", choice.name);
+        }
+        choice.app = key;
+        true
+    };
+    choices.recent.retain_mut(&mut reuse_group);
+    if let CatalogPresentation::Ready(apps) = &mut choices.catalog {
+        apps.retain_mut(reuse_group);
+    }
     ProfileScopeModel {
         editing_app,
         profiles,

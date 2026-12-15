@@ -145,13 +145,18 @@ fn profile_scope_content(shell: ProfileScopeShell, pal: Palette) -> impl IntoEle
         .child(add_app_popover(
             shell.id_base,
             shell.model.choices,
-            shell.catalog,
+            shell.catalog.clone(),
             shell.icons,
             shell.actions.clone(),
             pal,
         ))
         .when_some(selected_profile, |row, profile| {
-            row.child(profile_options_menu(shell.id_base, profile, shell.actions))
+            row.child(profile_options_menu(
+                shell.id_base,
+                profile,
+                shell.actions,
+                shell.catalog,
+            ))
         })
 }
 
@@ -228,6 +233,7 @@ fn profile_options_menu(
     id_base: &'static str,
     profile: ProfileChoice,
     actions: ProfileScopeActions,
+    catalog: Entity<AppCatalogPicker>,
 ) -> impl IntoElement {
     control_button(format!("{id_base}:profile-options"))
         .ghost()
@@ -240,7 +246,23 @@ fn profile_options_menu(
             let all_actions = actions.clone();
             let profile = profile.clone();
             let actions = actions.clone();
+            let edit_profile = profile.clone();
+            let device = actions.device.clone();
+            let ring = actions.ring;
+            let catalog = catalog.clone();
             menu.label(profile.name.clone())
+                .item(
+                    PopupMenuItem::new(tr!("profiles.edit_group"))
+                        .disabled(!profile.persisted)
+                        .on_click(move |_, window, cx| {
+                            let profile = edit_profile.clone();
+                            let device = device.clone();
+                            let catalog = catalog.clone();
+                            window.defer(cx, move |window, cx| {
+                                super::group::open(device, ring, profile, catalog, window, cx);
+                            });
+                        }),
+                )
                 .item(
                     PopupMenuItem::new(tr!("profiles.reset_profile_dialog"))
                         .disabled(!profile.persisted)

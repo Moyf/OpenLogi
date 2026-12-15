@@ -53,6 +53,7 @@ pub(crate) enum ThumbwheelPreset {
     UndoRedo,
     BrowserHistory,
     Tabs,
+    TabsReversed,
     Desktops,
     DesktopsReversed,
     Tracks,
@@ -66,11 +67,12 @@ pub(crate) enum ThumbwheelPreset {
 }
 
 impl ThumbwheelPreset {
-    pub(crate) const ALL: [Self; 14] = [
+    pub(crate) const ALL: [Self; 15] = [
         Self::BackForward,
         Self::UndoRedo,
         Self::BrowserHistory,
         Self::Tabs,
+        Self::TabsReversed,
         Self::Desktops,
         Self::DesktopsReversed,
         Self::Tracks,
@@ -90,6 +92,7 @@ impl ThumbwheelPreset {
             Self::UndoRedo => (Action::Undo, Action::Redo),
             Self::BrowserHistory => (Action::BrowserBack, Action::BrowserForward),
             Self::Tabs => (Action::PrevTab, Action::NextTab),
+            Self::TabsReversed => (Action::NextTab, Action::PrevTab),
             Self::Desktops => (Action::PreviousDesktop, Action::NextDesktop),
             Self::DesktopsReversed => (Action::NextDesktop, Action::PreviousDesktop),
             Self::Tracks => (Action::PrevTrack, Action::NextTrack),
@@ -109,7 +112,7 @@ impl ThumbwheelPreset {
         ThumbwheelPair { backward, forward }
     }
 
-    /// Recognize only an exact approved pair. Mixed or reversed bindings stay
+    /// Recognize only an exact approved pair. Unlisted bindings stay
     /// `Custom` in the UI until the user selects a preset.
     #[must_use]
     pub(crate) fn recognize(backward: &Action, forward: &Action) -> Option<Self> {
@@ -126,6 +129,7 @@ impl ThumbwheelPreset {
             Self::UndoRedo => "pointer.undo_redo",
             Self::BrowserHistory => "pointer.browser_back_forward",
             Self::Tabs => "pointer.previous_next_tab",
+            Self::TabsReversed => "pointer.next_previous_tab",
             Self::Desktops => "pointer.previous_next_desktop",
             Self::DesktopsReversed => "pointer.next_previous_desktop",
             Self::Tracks => "pointer.previous_next_track",
@@ -150,7 +154,7 @@ impl ThumbwheelPreset {
             Self::BackForward => "action-icons/circle-arrow-right.svg",
             Self::UndoRedo => "action-icons/redo-2.svg",
             Self::BrowserHistory => "action-icons/arrow-right.svg",
-            Self::Tabs => "action-icons/chevron-right.svg",
+            Self::Tabs | Self::TabsReversed => "action-icons/chevron-right.svg",
             Self::Desktops | Self::DesktopsReversed => "action-icons/square-arrow-right.svg",
             Self::Tracks => "action-icons/skip-forward.svg",
             Self::Volume | Self::VolumeReversed => "action-icons/volume-2.svg",
@@ -185,6 +189,7 @@ mod tests {
             (Action::Undo, Action::Redo),
             (Action::BrowserBack, Action::BrowserForward),
             (Action::PrevTab, Action::NextTab),
+            (Action::NextTab, Action::PrevTab),
             (Action::PreviousDesktop, Action::NextDesktop),
             (Action::NextDesktop, Action::PreviousDesktop),
             (Action::PrevTrack, Action::NextTrack),
@@ -279,8 +284,7 @@ mod tests {
 
         assert_eq!(
             ThumbwheelPreset::recognize(&Action::NextTab, &Action::PrevTab),
-            None,
-            "reversed directions are custom"
+            Some(ThumbwheelPreset::TabsReversed)
         );
         assert_eq!(
             ThumbwheelPreset::recognize(&Action::VolumeDown, &Action::NextTrack),

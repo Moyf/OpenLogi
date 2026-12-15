@@ -589,6 +589,46 @@ impl AppState {
         &self.config.apps
     }
 
+    /// Save the alias and its binding key in a single tracked transaction.
+    /// Ignore a stale dialog after switching devices or changing the selection.
+    pub(crate) fn edit_profile_group(
+        &mut self,
+        key: &DeviceKey,
+        ring: bool,
+        app: &str,
+        label: &str,
+        members: Vec<String>,
+    ) -> Option<StateEvents> {
+        let editing = if ring {
+            self.editing_action_ring_app()
+        } else {
+            self.editing_app()
+        };
+        if !self.is_current_device(key) || editing != Some(app) {
+            return None;
+        }
+        let new_key = self.config.edit(|config| {
+            let device = config.devices.get_mut(key.as_str())?;
+            if ring {
+                config
+                    .apps
+                    .edit_profile(&mut device.action_ring.per_app, app, label, members)
+            } else {
+                config
+                    .apps
+                    .edit_profile(&mut device.per_app_bindings, app, label, members)
+            }
+        })?;
+        if !self.persist_and_reload("profile group") {
+            return Some(StateEvent::BindingsChanged(key.clone()).into());
+        }
+        Some(if ring {
+            self.set_editing_action_ring_app(Some(new_key))
+        } else {
+            self.set_editing_app(Some(new_key))
+        })
+    }
+
     /// The application whose profile the user is asking about.
     ///
     /// Not [`openlogi_ipc::ForegroundApps::current`]: while this window has
@@ -611,8 +651,13 @@ impl AppState {
             .current_record()
             .and_then(DeviceRecord::persistent_config_key)?;
         let app = self.profile_app()?;
-        self.config
-            .has_app_override(key, &app.id)
-            .then_some(app.display_name.as_str())
+        let profile = self.config.app_profile_for(key, &app.id)?;
+        self.config.has_app_override(key, &app.id).then(|| {
+            self.config
+                .apps
+                .for_profile_key(profile)
+                .and_then(|(_, alias)| alias.display_name())
+                .unwrap_or(&app.display_name)
+        })
     }
 }
