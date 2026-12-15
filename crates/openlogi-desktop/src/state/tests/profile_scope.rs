@@ -28,6 +28,17 @@ fn failed_profile_reset_or_removal_keeps_both_profiles_and_editors() {
     });
     let _ = state.set_editing_app(Some("com.apple.Safari".into()));
     let _ = state.set_editing_action_ring_app(Some("com.apple.Safari".into()));
+    // The displayed name, aliases and key must also roll back together.
+    let _ = state.edit_profile_group(
+        &DeviceKey::from(KNOWN_MOUSE_KEY),
+        false,
+        "com.apple.Safari",
+        "Browsers",
+        vec!["safari".into(), "chrome".into()],
+    );
+    assert!(state.app_aliases().is_empty());
+    assert_eq!(state.editing_app(), Some("com.apple.Safari"));
+    assert_eq!(state.button_bindings()[&ButtonId::Back], Action::Undo);
     for command in [
         AppState::reset_app_profile,
         AppState::remove_app_profile,
@@ -461,4 +472,57 @@ fn a_host_with_no_readable_foreground_app_reports_the_default_profile() {
     // not start: the agent reports nothing and no profile can be in effect.
     assert!(state.set_foreground(ForegroundApps::default()).is_empty());
     assert_eq!(state.active_profile_name(), None);
+}
+
+#[test]
+fn renaming_a_profile_keeps_the_editor_and_reversed_tab_pair_in_sync() {
+    use crate::features::mouse::thumbwheel::ThumbwheelPreset;
+    let mut state = state_with_a_known_mouse();
+    let key = DeviceKey::from(KNOWN_MOUSE_KEY);
+    let _ = state.set_editing_app(Some("edge".into()));
+    let _ = state.commit_thumbwheel_preset(ThumbwheelPreset::Tabs);
+    let _ = state
+        .edit_profile_group(
+            &key,
+            false,
+            "edge",
+            "Web",
+            vec!["edge".into(), "chrome".into()],
+        )
+        .unwrap();
+    let alias = state.editing_app().unwrap().to_owned();
+    assert_eq!(
+        state
+            .app_aliases()
+            .owner_here("chrome")
+            .unwrap()
+            .profile_key(),
+        alias
+    );
+    assert_eq!(
+        state.button_bindings()[&ButtonId::ThumbwheelScrollDown],
+        Action::PrevTab
+    );
+    assert!(
+        state
+            .edit_profile_group(&key, false, "edge", "Stale", vec!["edge".into()])
+            .is_none()
+    );
+    let _ = state.commit_thumbwheel_preset(ThumbwheelPreset::TabsReversed);
+    for id in ["edge", "chrome"] {
+        let _ = state.set_foreground(ForegroundApps {
+            current: None,
+            recent: vec![app(id, id)],
+        });
+        assert_eq!(state.active_profile_name(), Some("Web"));
+        let bindings = state.config.effective_bindings(KNOWN_MOUSE_KEY, Some(id));
+        assert_eq!(
+            bindings[&ButtonId::ThumbwheelScrollDown],
+            Binding::Single(Action::NextTab)
+        );
+        assert_eq!(
+            bindings[&ButtonId::ThumbwheelScrollUp],
+            Binding::Single(Action::PrevTab)
+        );
+    }
 }

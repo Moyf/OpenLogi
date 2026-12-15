@@ -340,6 +340,77 @@ impl<'de> Deserialize<'de> for AppAliases {
 }
 
 impl AppAliases {
+    /// Edit a shared profile in place, or promote an existing platform key to a
+    /// stable alias. The display label is never used as a selector. Other
+    /// platforms and the original binding/layout value are retained verbatim.
+    /// Returns the new editor key, or None without mutating either table when
+    /// a selector conflicts or the original profile is no longer present.
+    pub fn edit_profile<T>(
+        &mut self,
+        profiles: &mut BTreeMap<String, T>,
+        key: &str,
+        label: &str,
+        members: Vec<String>,
+    ) -> Option<String> {
+        let label = label.trim();
+        if label.is_empty() || members.is_empty() || !profiles.contains_key(key) {
+            return None;
+        }
+        let mut table = self.0.clone();
+        let (name, mut alias) = if let Some((name, alias)) = self.for_profile_key(key) {
+            (name.clone(), alias.clone())
+        } else {
+            // Human labels can contain arbitrary Unicode and need not be unique.
+            let name = (1_u64..)
+                .filter_map(|n| AppAliasName::try_new(format!("profile-{n}")).ok())
+                .find(|candidate| !table.contains_key(candidate))?;
+            (name, AppAlias::default())
+        };
+        let new_key = name.profile_key();
+        if key != new_key && profiles.contains_key(&new_key) {
+            return None;
+        }
+
+        // A direct path or exe: entry takes precedence over aliases. Moving a
+        // previously exact path behind such a selector would silently change
+        // which settings are active, even on a rename.
+        for member in &members {
+            if member.trim().is_empty()
+                || profiles
+                    .keys()
+                    .any(|other| other != key && super::profile_applies_to(other, self, member))
+            {
+                return None;
+            }
+        }
+        alias.name = Some(label.to_owned());
+        match AppPlatform::CURRENT {
+            AppPlatform::Windows => alias.windows = Identifiers(members),
+            AppPlatform::MacOs => alias.macos = Identifiers(members),
+            AppPlatform::Linux => alias.linux = Identifiers(members),
+        }
+        table.insert(name, alias);
+        // Validate the complete table (including ownership by aliases outside
+        // this device) before moving any bindings.
+        let next = Self::try_from(table).ok()?;
+        if key != new_key {
+            let value = profiles.remove(key)?;
+            profiles.insert(new_key.clone(), value);
+        }
+        *self = next;
+        Some(new_key)
+    }
+
+    /// Existing alias for an application even when this editor has no saved
+    /// overrides for it. Reuse the logical group when adding a profile again.
+    #[must_use]
+    pub fn owner_here(&self, id: &str) -> Option<&AppAliasName> {
+        self.claiming(AppPlatform::CURRENT, id).or_else(|| {
+            let executable = super::executable_selector(id)?;
+            self.claiming(AppPlatform::CURRENT, &executable)
+        })
+    }
+
     /// Whether the table defines no alias, so `config.toml` can omit it.
     #[must_use]
     pub fn is_empty(&self) -> bool {

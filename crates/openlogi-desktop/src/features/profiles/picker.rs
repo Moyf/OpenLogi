@@ -273,7 +273,7 @@ fn applications_toggle(
         })
 }
 
-fn profile_matches_query(choice: &ProfileChoice, query: &str) -> bool {
+pub(super) fn profile_matches_query(choice: &ProfileChoice, query: &str) -> bool {
     query.is_empty()
         || choice.name.to_lowercase().contains(query)
         || choice.app.to_lowercase().contains(query)
