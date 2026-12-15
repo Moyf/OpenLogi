@@ -115,7 +115,7 @@ pub(super) fn open(
                 let draft = editor.read(cx);
                 let label = draft.label.read(cx).value().to_string();
                 let members = draft.selected.clone();
-                let result = AppState::update(cx, |state, cx| {
+                let result: Result<(), Option<String>> = AppState::update(cx, |state, cx| {
                     let events = state.edit_profile_group(&device, ring, &app, &label, members)?;
                     events.emit(cx);
                     Ok(())
