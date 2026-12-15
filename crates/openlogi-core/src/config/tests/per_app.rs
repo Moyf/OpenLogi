@@ -469,7 +469,7 @@ fn sharing_never_changes_legacy_executable_precedence_or_silently_unchecks_a_pat
     let path = r"c:\beta\chrome.exe";
     let selector = "exe:chrome.exe";
     let mut config = load(&on_this_platform(
-        r#"
+        r#"schema_version = 11
 [apps.beta]
 PLATFORM = 'c:\beta\chrome.exe'
 [apps.browser]
