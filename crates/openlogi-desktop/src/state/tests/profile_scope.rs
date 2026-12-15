@@ -29,13 +29,14 @@ fn failed_profile_reset_or_removal_keeps_both_profiles_and_editors() {
     let _ = state.set_editing_app(Some("com.apple.Safari".into()));
     let _ = state.set_editing_action_ring_app(Some("com.apple.Safari".into()));
     // The displayed name, aliases and key must also roll back together.
-    let _ = state.edit_profile_group(
+    let outcome = state.edit_profile_group(
         &DeviceKey::from(KNOWN_MOUSE_KEY),
         false,
         "com.apple.Safari",
         "Browsers",
         vec!["safari".into(), "chrome".into()],
     );
+    assert_eq!(outcome, Err(Some("read-only".into())));
     assert!(state.app_aliases().is_empty());
     assert_eq!(state.editing_app(), Some("com.apple.Safari"));
     assert_eq!(state.button_bindings()[&ButtonId::Back], Action::Undo);
@@ -481,6 +482,20 @@ fn renaming_a_profile_keeps_the_editor_and_reversed_tab_pair_in_sync() {
     let key = DeviceKey::from(KNOWN_MOUSE_KEY);
     let _ = state.set_editing_app(Some("edge".into()));
     let _ = state.commit_thumbwheel_preset(ThumbwheelPreset::Tabs);
+    let ring = state.config.edit(|config| {
+        let device = config.devices.get_mut(KNOWN_MOUSE_KEY).unwrap();
+        let mut ring = device.action_ring.default.clone();
+        ring.set_action(
+            ActionRingSlot::Top,
+            Some(RingAction::new(Action::Redo).unwrap()),
+        );
+        device
+            .action_ring
+            .per_app
+            .insert("edge".into(), ring.clone());
+        ring
+    });
+    let _ = state.set_editing_action_ring_app(Some("edge".into()));
     let _ = state
         .edit_profile_group(
             &key,
@@ -491,6 +506,9 @@ fn renaming_a_profile_keeps_the_editor_and_reversed_tab_pair_in_sync() {
         )
         .unwrap();
     let alias = state.editing_app().unwrap().to_owned();
+    assert_eq!(state.editing_action_ring_app(), Some(alias.as_str()));
+    assert_eq!(state.current_action_ring_layout(), ring);
+    assert!(!state.current_action_ring().per_app.contains_key("edge"));
     assert_eq!(
         state
             .app_aliases()
@@ -506,7 +524,7 @@ fn renaming_a_profile_keeps_the_editor_and_reversed_tab_pair_in_sync() {
     assert!(
         state
             .edit_profile_group(&key, false, "edge", "Stale", vec!["edge".into()])
-            .is_none()
+            .is_err()
     );
     let _ = state.commit_thumbwheel_preset(ThumbwheelPreset::TabsReversed);
     for id in ["edge", "chrome"] {
@@ -525,4 +543,8 @@ fn renaming_a_profile_keeps_the_editor_and_reversed_tab_pair_in_sync() {
             Binding::Single(Action::PrevTab)
         );
     }
+    let _ = state.remove_all_app_profiles(&key, &alias);
+    assert!(state.editing_app().is_none());
+    assert!(state.current_action_ring().per_app.is_empty());
+    assert!(state.editing_action_ring_app().is_none());
 }
