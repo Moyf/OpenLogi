@@ -5,7 +5,7 @@ use gpui::{
     App, AppContext as _, Context, Entity, InteractiveElement, IntoElement, ParentElement, Render,
     Role, StatefulInteractiveElement as _, Styled, Window, div, prelude::FluentBuilder as _, px,
 };
-use gpui_component::{
+use gpui_kit::component::{
     Icon, IconName, Selectable as _, WindowExt as _,
     dialog::DialogButtonProps,
     h_flex,
