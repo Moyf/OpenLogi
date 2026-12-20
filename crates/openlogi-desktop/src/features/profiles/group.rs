@@ -97,12 +97,12 @@ pub(super) fn open(
             error: None,
         }
     });
-    window.open_dialog(cx, move |dialog, _, _| {
+    window.open_alert_dialog(cx, move |dialog, _, _| {
         let editor = editor.clone();
         let device = device.clone();
         let app = profile.app.clone();
         dialog
-            .w(px(450.))
+            .width(px(450.))
             .title(tr!("profiles.profile_options"))
             .child(editor.clone())
             .button_props(
