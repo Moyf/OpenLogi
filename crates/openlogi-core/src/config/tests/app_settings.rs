@@ -4,6 +4,24 @@ use super::*;
 use crate::update_feed::UpdateChannel;
 
 #[test]
+fn startup_preferences_are_independent() {
+    for body in ["schema_version = 7", "schema_version = 7\n[app_settings]"] {
+        let cfg: Config = toml::from_str(body).unwrap();
+        assert!(cfg.app_settings.launch_at_login && cfg.app_settings.start_in_tray);
+    }
+    for login in [false, true] {
+        for tray in [false, true] {
+            let mut cfg = Config::default();
+            cfg.app_settings.launch_at_login = login;
+            cfg.app_settings.start_in_tray = tray;
+            let parsed: Config = toml::from_str(&toml::to_string(&cfg).unwrap()).unwrap();
+            assert_eq!(parsed.app_settings.launch_at_login, login);
+            assert_eq!(parsed.app_settings.start_in_tray, tray);
+        }
+    }
+}
+
+#[test]
 fn mouse_profile_target_defaults_for_old_configs_and_roundtrips() {
     for body in [
         "schema_version = 7\n",

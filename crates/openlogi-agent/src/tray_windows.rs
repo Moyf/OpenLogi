@@ -392,7 +392,7 @@ unsafe fn show_menu(hwnd: HWND) {
 /// Focus the running GUI's window, or launch the sibling GUI binary when no
 /// GUI is running (a second launch would just exit on the `openlogi.lock`
 /// singleton, so spawning blindly does nothing visible).
-fn open_or_focus_gui() {
+pub(crate) fn open_or_focus_gui() {
     let pids = gui_pids();
     if pids.is_empty() {
         spawn_gui();

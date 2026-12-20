@@ -59,6 +59,16 @@ pub(super) fn general_page(
         group
     };
     let group = group.item(launch_at_login_item());
+    #[cfg(windows)]
+    let group = group.item(SettingItem::new(
+        tr!("app.start_in_tray"),
+        SettingField::switch(
+            |cx| AppState::try_read(cx).is_some_and(|s| s.app_settings().start_in_tray),
+            |enabled, cx| {
+                AppState::apply(cx, |state| state.commit_start_in_tray(enabled));
+            },
+        ),
+    ));
 
     // Switched off under System Settings › Login Items: nothing can start
     // the service until the user flips it back on there — surface it instead

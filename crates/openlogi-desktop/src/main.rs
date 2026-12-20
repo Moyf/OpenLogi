@@ -95,6 +95,23 @@ fn main() -> Result<()> {
         }
     };
 
+    // An explicit second launch (including tray Open) must show the GUI.
+    // Probe the agent lock only on a plain cold start, before building any UI.
+    #[cfg(windows)]
+    if initial_config.app_settings.start_in_tray
+        && initial_config.app_settings.show_in_menu_bar
+        && std::env::args_os().len() == 1
+        && let Some(agent) = ipc::agent_binary_path()
+        && let Ok(probe) =
+            openlogi_core::single_instance::acquire(openlogi_core::single_instance::Role::Agent)
+    {
+        drop(probe);
+        match std::process::Command::new(agent).spawn() {
+            Ok(_) => return Ok(()),
+            Err(error) => warn!(%error, "tray launch failed; opening the GUI"),
+        }
+    }
+
     // Resolve the UI locale before any menu or window is built so the first
     // frame already renders in the right language.
     i18n::apply(&initial_config.app_settings);

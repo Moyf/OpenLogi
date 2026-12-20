@@ -173,6 +173,9 @@ pub struct AppSettings {
     /// keeps the value it saved.
     #[serde(default = "default_true")]
     pub launch_at_login: bool,
+    /// Windows cold starts run only the tray agent until the user opens it.
+    #[serde(default = "default_true")]
+    pub start_in_tray: bool,
     /// Opt-in update check (P2.8). **Off by default** to honour the
     /// README's "no telemetry, no auto-update poller" promise. When true,
     /// the app makes exactly one `HEAD /repos/AprilNEA/OpenLogi/releases/
@@ -499,6 +502,7 @@ impl Default for AppSettings {
     fn default() -> Self {
         Self {
             launch_at_login: true,
+            start_in_tray: true,
             check_for_updates: false,
             auto_install_updates: false,
             update_prompt_seen: false,

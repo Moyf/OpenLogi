@@ -161,6 +161,15 @@ fn main() {
         #[cfg(target_os = "windows")]
         {
             tray_windows::spawn(config.app_settings.show_in_menu_bar, shutdown_tx.clone());
+            let settings = &config.app_settings;
+            if std::env::args_os()
+                .nth(1)
+                .is_some_and(|arg| arg == "--login")
+                && settings.launch_at_login
+                && !(settings.start_in_tray && settings.show_in_menu_bar)
+            {
+                tray_windows::open_or_focus_gui();
+            }
             // Native resume notifications feed the same event seam as macOS
             // and Linux: inventory wakes immediately and replays volatile
             // settings on its settled authoritative snapshot.

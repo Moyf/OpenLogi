@@ -38,6 +38,16 @@ impl AppState {
         }
         StateEvent::SettingsChanged.into()
     }
+    #[cfg(windows)]
+    pub fn commit_start_in_tray(&mut self, enabled: bool) -> StateEvents {
+        if self.config.app_settings.start_in_tray != enabled {
+            self.config
+                .edit(|config| config.app_settings.start_in_tray = enabled);
+            self.persist_and_reload("start in tray setting");
+        }
+        StateEvent::SettingsChanged.into()
+    }
+
     /// Toggle the menu-bar (status item) icon preference and persist it. The
     /// icon is hosted by the always-on agent: on macOS the `ReloadConfig` this
     /// triggers installs or removes the status item live; the Windows

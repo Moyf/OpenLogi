@@ -31,7 +31,7 @@ fn apply(enabled: bool) -> std::io::Result<()> {
         // path survives exactly (no lossy `display()`).
         let mut quoted = std::ffi::OsString::from("\"");
         quoted.push(exe.as_os_str());
-        quoted.push("\"");
+        quoted.push("\" --login");
         run.set_value(RUN_VALUE, &quoted)?;
         debug!(value = RUN_VALUE, "agent autostart registry value set");
     } else {
