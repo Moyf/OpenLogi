@@ -1,0 +1,87 @@
+name: Moy macOS
+on:
+  push:
+    branches: [moy]
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    if: github.repository == 'Moyf/OpenLogi'
+    runs-on: macos-26
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            target: aarch64-apple-darwin
+          - arch: x86_64
+            target: x86_64-apple-darwin
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "13.0"
+      CARGO_BUILD_JOBS: "3"
+      ARCH: ${{ matrix.arch }}
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - name: Build production app without release credentials
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          export OPENLOGI_DEVELOPER_DIR="$(xcode-select -p)"
+          xcodebuild -version
+          brew install librsvg create-dmg cargo-bundle
+          cargo run --locked -p xtask -- macos package --target "$TARGET"
+      - name: Archive and verify extracted app
+        run: |
+          set -euo pipefail
+          src=target/release/bundle/osx/OpenLogi.app
+          for component in "$src/Contents/MacOS/openlogi" \
+            "$src/Contents/Library/LoginItems/OpenLogi "{Agent,Overlay}.app "$src"; do
+            codesign --force --sign - --timestamp=none "$component"
+          done
+          zip="OpenLogi-$ARCH.zip"
+          mkdir moy-output
+          ditto -c -k --keepParent "$src" "moy-output/$zip"
+          ditto -x -k "moy-output/$zip" "$RUNNER_TEMP/check"
+          app="$RUNNER_TEMP/check/OpenLogi.app"
+          python3 - "$src" "$app" <<'PY'
+          import hashlib, os, pathlib, sys
+          def manifest(root):
+              return {p.relative_to(root): (p.lstat().st_mode,
+                      os.readlink(p) if p.is_symlink() else
+                      hashlib.sha256(p.read_bytes()).digest() if p.is_file() else None)
+                      for p in root.rglob('*')}
+          assert manifest(pathlib.Path(sys.argv[1])) == manifest(pathlib.Path(sys.argv[2]))
+          PY
+          codesign --verify --deep --strict --verbose=2 "$app"
+          codesign -dv --verbose=4 "$app"
+          for part in "$app" "$app/Contents/Library/LoginItems/OpenLogi "{Agent,Overlay}.app; do
+            test -f "$part/Contents/Resources/AppIcon.icns"
+            plutil -extract CFBundleIdentifier raw "$part/Contents/Info.plist"
+          done
+          for bin in "$app/Contents/MacOS/openlogi"{,-desktop} \
+            "$app/Contents/Library/LoginItems/OpenLogi Agent.app/Contents/MacOS/openlogi-agent" \
+            "$app/Contents/Library/LoginItems/OpenLogi Overlay.app/Contents/MacOS/openlogi-overlay"; do
+            test -x "$bin"
+            test "$(lipo -archs "$bin")" = "$ARCH"
+            codesign --verify --strict "$bin"
+            otool -L "$bin"
+            otool -L "$bin" | awk 'NR > 1 && $1 !~ /^\/(usr\/lib|System\/Library)\// {exit 1}'
+          done
+          cd moy-output
+          shasum -a 256 "$zip" | tee SHA256SUMS
+          shasum -a 256 -c SHA256SUMS
+      - uses: actions/upload-artifact@v7
+        with:
+          name: OpenLogi-${{ matrix.arch }}
+          path: moy-output/
+          compression-level: 0
+          if-no-files-found: error
