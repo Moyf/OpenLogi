@@ -616,13 +616,12 @@ impl AppState {
                 // An application key is shared by Buttons and Actions Ring on this
                 // device. Use the union of their keys for ownership validation and
                 // move both values only after validating the entire transaction.
-                let mut keys: BTreeMap<String, ()> = device
+                let keys = device
                     .per_app_bindings
                     .keys()
                     .chain(device.action_ring.per_app.keys())
-                    .map(|key| (key.clone(), ()))
-                    .collect();
-                let new_key = config.apps.edit_profile(&mut keys, app, label, members)?;
+                    .map(String::as_str);
+                let new_key = config.apps.edit_profile_alias(&keys, app, label, members)?;
                 if new_key != app {
                     if let Some(bindings) = device.per_app_bindings.remove(app) {
                         device.per_app_bindings.insert(new_key.clone(), bindings);

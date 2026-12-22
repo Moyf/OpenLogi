@@ -521,10 +521,11 @@ fn renaming_a_profile_keeps_the_editor_and_reversed_tab_pair_in_sync() {
         state.button_bindings()[&ButtonId::ThumbwheelScrollDown],
         Action::PrevTab
     );
-    assert!(
+    assert_eq!(
         state
             .edit_profile_group(&key, false, "edge", "Stale", vec!["edge".into()])
-            .is_err()
+            .unwrap_err(),
+        None
     );
     let _ = state.commit_thumbwheel_preset(ThumbwheelPreset::TabsReversed);
     for id in ["edge", "chrome"] {

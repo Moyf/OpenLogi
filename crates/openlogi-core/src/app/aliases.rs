@@ -352,8 +352,26 @@ impl AppAliases {
         label: &str,
         members: Vec<String>,
     ) -> Option<String> {
+        let new_key =
+            self.edit_profile_alias(&profiles.keys().map(String::as_str), key, label, members)?;
+        if key != new_key {
+            let value = profiles.remove(key)?;
+            profiles.insert(new_key.clone(), value);
+        }
+        Some(new_key)
+    }
+
+    /// Validate ownership across all supplied profile keys and update the alias.
+    /// The caller moves its bindings and layouts to the returned key.
+    pub fn edit_profile_alias<'a>(
+        &mut self,
+        profiles: &(impl Iterator<Item = &'a str> + Clone),
+        key: &str,
+        label: &str,
+        members: Vec<String>,
+    ) -> Option<String> {
         let label = label.trim();
-        if label.is_empty() || members.is_empty() || !profiles.contains_key(key) {
+        if label.is_empty() || members.is_empty() || !profiles.clone().any(|other| other == key) {
             return None;
         }
         // A direct Windows executable can already win against an exact-path
@@ -380,13 +398,13 @@ impl AppAliases {
             (name.clone(), alias.clone())
         } else {
             // Human labels can contain arbitrary Unicode and need not be unique.
-            let name = (1_u64..)
+            let name = (1..=table.len() + 1)
                 .filter_map(|n| AppAliasName::try_new(format!("profile-{n}")).ok())
                 .find(|candidate| !table.contains_key(candidate))?;
             (name, AppAlias::default())
         };
         let new_key = name.profile_key();
-        if key != new_key && profiles.contains_key(&new_key) {
+        if key != new_key && profiles.clone().any(|other| other == new_key) {
             return None;
         }
 
@@ -398,7 +416,7 @@ impl AppAliases {
                 || self
                     .owner_here(member)
                     .is_some_and(|owner| owner.profile_key() != new_key)
-                || profiles.keys().any(|other| {
+                || profiles.clone().any(|other| {
                     other != key
                         && (super::profile_applies_to(other, self, member)
                             || (member.starts_with("exe:")
@@ -418,10 +436,6 @@ impl AppAliases {
         // Validate the complete table (including ownership by aliases outside
         // this device) before moving any bindings.
         let next = Self::try_from(table).ok()?;
-        if key != new_key {
-            let value = profiles.remove(key)?;
-            profiles.insert(new_key.clone(), value);
-        }
         *self = next;
         Some(new_key)
     }

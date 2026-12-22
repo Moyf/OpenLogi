@@ -141,8 +141,8 @@ fn available(coverage: &ProfileCoverage, id: &str) -> bool {
     !coverage.covers(id) && coverage.aliases.owner_here(id).is_none()
 }
 
-impl Render for GroupEditor {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+impl GroupEditor {
+    fn member_list(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
         let pal = theme::palette(cx);
         let query = self.search.read(cx).value().trim().to_lowercase();
         let mut rows = self.initial.clone();
@@ -161,7 +161,7 @@ impl Render for GroupEditor {
         let mut seen = HashSet::new();
         rows.retain(|row| seen.insert(row.app.clone()) && profile_matches_query(row, &query));
         let empty = rows.is_empty() && status.is_none();
-        let list = v_flex()
+        v_flex()
             .id("profile-members")
             .w_full()
             .h(px(238.))
@@ -212,10 +212,16 @@ impl Render for GroupEditor {
                         }),
                 )
             }))
-            .when_some(status, |list, message| list.child(message))
+            .when_some(status, ParentElement::child)
             .when(empty, |list| {
                 list.child(tr!("profiles.no_applications_found"))
-            });
+            })
+    }
+}
+
+impl Render for GroupEditor {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let pal = theme::palette(cx);
         v_flex()
             .gap_2()
             .child(
@@ -236,7 +242,7 @@ impl Render for GroupEditor {
                     .prefix(IconName::Search)
                     .cleanable(true),
             )
-            .child(list)
+            .child(self.member_list(cx))
             .when_some(self.error.clone(), |form, error| {
                 form.child(
                     div()
