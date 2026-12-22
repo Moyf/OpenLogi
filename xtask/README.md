@@ -15,7 +15,7 @@ devenv shell -- cargo run -p xtask -- <command>
   run; a job it cannot is skipped with a reason, never passed.
 - `macos icon` — compile `design/icon/openlogi.icon` into the `AppIcon.icns` and
   `Assets.car` under `crates/openlogi-desktop/icon/`.
-- `macos bundle [--channel dev|production]` — build `OpenLogi.app` and embed the
+- `macos bundle [--channel dev|production] [--target <triple>]` — build `OpenLogi.app` and embed the
   agent and overlay helpers.
 - `macos dev-bundle --binary <path>` — wrap a freshly built desktop binary in
   `target/dev/OpenLogi.app`. Driven by the Cargo runner, not run by hand.

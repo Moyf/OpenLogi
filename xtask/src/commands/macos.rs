@@ -36,6 +36,9 @@ pub(crate) struct BundleArgs {
     /// the shipped bundle comes from `macos package`.
     #[arg(long, value_enum, default_value_t = Channel::Dev)]
     channel: Channel,
+    /// Rust target for the app and its helpers. Defaults to the host.
+    #[arg(long, value_enum)]
+    target: Option<bundle::DistributionTarget>,
 }
 
 #[derive(Parser)]
@@ -127,7 +130,7 @@ impl PackageArgs {
 pub(crate) fn run(command: Command) -> Result<()> {
     match command {
         Command::Icon => AppBundle.compile(),
-        Command::Bundle(args) => bundle::run(args.channel),
+        Command::Bundle(args) => bundle::run(args.channel, args.target),
         Command::DevBundle(args) => dev_bundle::run(&args),
         Command::Dmg(args) => dmg::run(&args),
         Command::Package(args) => {

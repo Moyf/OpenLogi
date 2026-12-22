@@ -9,16 +9,16 @@ permissions:
 jobs:
   package:
     if: github.repository == 'Moyf/OpenLogi'
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 120
+    runs-on: macos-26-intel
+    timeout-minutes: 180
     strategy:
       fail-fast: false
       matrix:
         include:
           - arch: arm64
-            runner: macos-15
+            target: aarch64-apple-darwin
           - arch: x86_64
-            runner: macos-26-intel
+            target: x86_64-apple-darwin
     env:
       MACOSX_DEPLOYMENT_TARGET: "13.0"
       CARGO_BUILD_JOBS: "3"
@@ -29,14 +29,15 @@ jobs:
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
       - name: Build production app without release credentials
         run: |
           set -euo pipefail
-          test "$(uname -m)" = "$ARCH"
+          test "$(uname -m)" = x86_64
           export OPENLOGI_DEVELOPER_DIR="$DEVELOPER_DIR"
           xcodebuild -version
-          brew install librsvg cargo-bundle
-          cargo run --locked -p xtask -- macos bundle --channel production
+          cargo run --locked -p xtask -- macos bundle --channel production --target ${{ matrix.target }}
       - name: Archive and verify extracted app
         run: |
           set -euo pipefail

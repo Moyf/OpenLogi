@@ -58,12 +58,12 @@ impl DistributionTarget {
 
 /// Build `OpenLogi.app` wearing `channel`'s identity, signing it with whatever
 /// local identity is available (dev) or leaving it unsigned (production).
-pub(crate) fn run(channel: Channel) -> Result<()> {
+pub(crate) fn run(channel: Channel, target: Option<DistributionTarget>) -> Result<()> {
     build_bundle(
         channel,
         None,
         None,
-        None,
+        target,
         None,
         &BundleVersions::of_build(None),
     )
