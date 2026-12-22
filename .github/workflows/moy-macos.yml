@@ -9,20 +9,18 @@ permissions:
 jobs:
   package:
     if: github.repository == 'Moyf/OpenLogi'
-    runs-on: macos-26-intel
+    runs-on: ${{ contains(github.event.head_commit.message, '[arm64-only]') && 'macos-15-intel' || 'macos-26-intel' }}
     timeout-minutes: 180
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - arch: arm64
-            target: aarch64-apple-darwin
-          - arch: x86_64
-            target: x86_64-apple-darwin
+        # A recovery push can request only the missing Apple Silicon artifact.
+        arch: ${{ fromJSON(contains(github.event.head_commit.message, '[arm64-only]') && '["arm64"]' || '["arm64","x86_64"]') }}
     env:
       MACOSX_DEPLOYMENT_TARGET: "13.0"
       CARGO_BUILD_JOBS: "3"
       ARCH: ${{ matrix.arch }}
+      TARGET: ${{ matrix.arch == 'arm64' && 'aarch64-apple-darwin' || 'x86_64-apple-darwin' }}
       DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
     steps:
       - uses: actions/checkout@v7
@@ -30,14 +28,14 @@ jobs:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.target }}
+          targets: ${{ env.TARGET }}
       - name: Build production app without release credentials
         run: |
           set -euo pipefail
           test "$(uname -m)" = x86_64
           export OPENLOGI_DEVELOPER_DIR="$DEVELOPER_DIR"
           xcodebuild -version
-          cargo run --locked -p xtask -- macos bundle --channel production --target ${{ matrix.target }}
+          cargo run --locked -p xtask -- macos bundle --channel production --target "$TARGET"
       - name: Archive and verify extracted app
         run: |
           set -euo pipefail
